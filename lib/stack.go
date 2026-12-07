@@ -1,6 +1,8 @@
 package lib
 
-type Stack[T any] struct {
+import "slices"
+
+type Stack[T comparable] struct {
 	elements []T
 }
 
@@ -27,6 +29,10 @@ func (s *Stack[T]) Peek() (T, bool) {
 		return zero, true
 	}
 	return s.elements[len(s.elements)-1], false
+}
+
+func (s *Stack[T]) Contains(value T) bool {
+	return slices.Contains(s.elements, value)
 }
 
 func (s *Stack[T]) IsEmpty() bool {
