@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,43 +16,87 @@ func readCoords(coordsRaw string) lib.Position {
 	return lib.Position{X: x, Y: y}
 }
 
-func findLocation(instructions map[string]string, target string) lib.Position {
+func calcLocation(target string, instruction string, locations map[string]lib.Position, stack *lib.Stack[string]) {
+	split := strings.Split(instruction, " ")
+
+	if strings.Contains(instruction, "at") {
+		locations[target] = readCoords(split[len(split)-1])
+		stack.Pop()
+	} else if strings.Contains(instruction, "from") {
+		from := split[len(split)-1]
+		d := readCoords(split[len(split)-3])
+		if fromLoc, visited := locations[from]; visited {
+			locations[target] = lib.Position{X: fromLoc.X + d.X, Y: fromLoc.Y + d.Y}
+			stack.Pop()
+		} else if toLoc, visited := locations[target]; visited {
+			locations[from] = lib.Position{X: toLoc.X - d.X, Y: toLoc.Y - d.Y}
+			stack.Pop()
+		} else {
+			if !stack.Contains(from) {
+				stack.Push(from)
+			} else if !stack.Contains(target) {
+				stack.Push(target)
+			}
+		}
+	} else if strings.Contains(instruction, "between") {
+		between1 := split[len(split)-3]
+		between2 := split[len(split)-1]
+		cLoc, cKnown := locations[target]
+		betweenLoc1, known1 := locations[between1]
+		betweenLoc2, known2 := locations[between2]
+		if known1 && known2 {
+			d := lib.Position{X: betweenLoc1.X - betweenLoc2.X, Y: betweenLoc1.Y - betweenLoc2.Y}
+			locations[target] = lib.Position{X: betweenLoc1.X - d.X/2, Y: betweenLoc1.Y - d.Y/2}
+			stack.Pop()
+		} else if known1 && cKnown {
+			d := lib.Position{X: cLoc.X - betweenLoc1.X, Y: cLoc.Y - betweenLoc1.Y}
+			locations[between2] = lib.Position{X: betweenLoc1.X - d.X, Y: betweenLoc1.Y - d.Y}
+			stack.Pop()
+		} else if known2 && cKnown {
+			d := lib.Position{X: betweenLoc1.X - betweenLoc2.X, Y: betweenLoc1.Y - betweenLoc2.Y}
+			locations[between1] = lib.Position{X: betweenLoc1.X - d.X, Y: betweenLoc1.Y - d.Y}
+			stack.Pop()
+		} else {
+			if !known1 && !stack.Contains(between1) {
+				stack.Push(between1)
+			}
+			if !known2 && !stack.Contains(between2) {
+				stack.Push(between2)
+			}
+			if !cKnown && !stack.Contains(target) {
+				stack.Push(target)
+			}
+		}
+	}
+}
+
+func findLocation(instructionMap map[string][]string, target string, reverse bool) lib.Position {
 	locations := make(map[string]lib.Position)
 	stack := lib.Stack[string]{}
 	stack.Push(target)
 
+	step := 0
 	for !stack.IsEmpty() {
-		loc, _ := stack.Peek()
-		instruction := instructions[loc]
-		split := strings.Split(instruction, " ")
-
-		if strings.Contains(instruction, "at") {
-			locations[loc] = readCoords(split[len(split)-1])
-			stack.Pop()
-		} else if strings.Contains(instruction, "from") {
-			from := split[len(split)-1]
-			if fromLoc, visited := locations[from]; visited {
-				d := readCoords(split[len(split)-3])
-				locations[loc] = lib.Position{X: fromLoc.X + d.X, Y: fromLoc.Y + d.Y}
-				stack.Pop()
-			} else {
-				stack.Push(from)
+		step++
+		if step == 10 {
+			break
+		}
+		fmt.Println(stack)
+		c, _ := stack.Peek()
+		instructions, available := instructionMap[c]
+		if !available {
+			for point, is := range instructionMap {
+				for _, i := range is {
+					iSplit := strings.Split(i, " ")
+					if slices.Contains(iSplit, c) {
+						fmt.Println(c, "->", point, i)
+						calcLocation(point, i, locations, &stack)
+					}
+				}
 			}
-		} else if strings.Contains(instruction, "between") {
-			between1 := split[len(split)-3]
-			between2 := split[len(split)-1]
-			betweenLoc1, visited1 := locations[between1]
-			betweenLoc2, visited2 := locations[between2]
-			if !visited1 {
-				stack.Push(between1)
-			}
-			if !visited2 {
-				stack.Push(between2)
-			}
-			if visited1 && visited2 {
-				d := lib.Position{X: betweenLoc1.X - betweenLoc2.X, Y: betweenLoc1.Y - betweenLoc2.Y}
-				locations[loc] = lib.Position{X: betweenLoc1.X - d.X/2, Y: betweenLoc1.Y - d.Y/2}
-				stack.Pop()
+		} else {
+			for _, instruction := range instructions {
+				calcLocation(c, instruction, locations, &stack)
 			}
 		}
 	}
@@ -61,18 +106,18 @@ func findLocation(instructions map[string]string, target string) lib.Position {
 
 func main() {
 	instructionsRaw := lib.ReadLines("inputs/2026_day7.txt")
-	instructions := make(map[string]string)
+	instructions := make(map[string][]string)
 
 	for _, i := range instructionsRaw {
 		split := strings.Split(i, " ")
-		instructions[split[0]] = strings.Join(split[1:], " ")
+		instructions[split[0]] = append(instructions[split[0]], strings.Join(split[1:], " "))
 	}
 
 	fmt.Println("Part 1:")
-	shovelLoc := findLocation(instructions, "SHOVEL")
+	shovelLoc := findLocation(instructions, "SHOVEL", false)
 	fmt.Println(shovelLoc.X, shovelLoc.Y)
 
 	fmt.Println("Part 2:")
-	xLoc := findLocation(instructions, "X")
+	xLoc := findLocation(instructions, "X", true)
 	fmt.Println(xLoc.X, xLoc.Y)
 }
